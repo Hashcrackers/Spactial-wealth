@@ -469,4 +469,39 @@ export function tickStressTest(delta) {
   }
 }
 
+export function resetGalaxyOrientation() {
+  if (typeof window === 'undefined') return;
+
+  if (window.solarSystemGroup) {
+    // 1. Force scale to positive unit scale
+    window.solarSystemGroup.scale.set(1, 1, 1);
+
+    // 2. Keep the orbital plane strictly horizontal (X-Z plane)
+    // Only allow Y (yaw) rotation for orbiting/idle spin, never pitch (X) or roll (Z) flip
+    window.solarSystemGroup.rotation.x = 0;
+    window.solarSystemGroup.rotation.z = 0;
+    
+    // Ensure the up vector is strictly positive Y
+    window.solarSystemGroup.up.set(0, 1, 0);
+  }
+
+  if (window.tabletopPivot) {
+    window.tabletopPivot.rotation.x = 0;
+    window.tabletopPivot.rotation.z = 0;
+    window.tabletopPivot.up.set(0, 1, 0);
+    if (window.tabletopPivot.scale.x < 0 || window.tabletopPivot.scale.y < 0 || window.tabletopPivot.scale.z < 0) {
+      const s = Math.abs(window.tabletopPivot.scale.x) || 0.18;
+      window.tabletopPivot.scale.set(s, s, s);
+    }
+  }
+
+  if (window.camera && window.camera.up) {
+    window.camera.up.set(0, 1, 0);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.resetGalaxyOrientation = resetGalaxyOrientation;
+}
+
 export { playGravitationalDrone };

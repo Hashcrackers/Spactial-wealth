@@ -26,7 +26,7 @@ export function setChartsScene(scene) {
 // Top of src/charts.js (Runs ONCE at startup, 0ms cost on click)
 let cachedGridWellMat = null;
 function getGridWellMaterial() {
-  if (cachedGridWellMat) return cachedGridWellMat;
+  if (cachedGridWellMat && cachedGridWellMat.map) return cachedGridWellMat;
   const bgCanvas = document.createElement('canvas');
   bgCanvas.width = 256;
   bgCanvas.height = 128;
@@ -58,6 +58,9 @@ function getGridWellMaterial() {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide
+  });
+  cachedGridWellMat.addEventListener('dispose', () => {
+    cachedGridWellMat = null;
   });
   return cachedGridWellMat;
 }
@@ -117,6 +120,9 @@ function getOrCreateCachedTexture(key, width, height, renderFn) {
   tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearFilter;
   tex.userData = { isShared: true };
+  tex.addEventListener('dispose', () => {
+    staticTextureCache.delete(key);
+  });
   staticTextureCache.set(key, tex);
   return tex;
 }
@@ -1167,8 +1173,10 @@ export function openOrFocusChart(ticker, assetData = {}, camera = null, scene = 
 
   // 2. Create Root Chart Window Group
   const chartWin = new THREE.Group();
+  chartWin.scale.set(0.7, 0.7, 0.7);
   chartWin.userData.ticker = ticker;
   chartWin.userData.isChartWindow = true;
+  chartWin.userData.isClosing = false;
   chartWin.userData.displayMode = 'candles';
   chartWin.userData.activePresetId = '1M_30m';
 
@@ -1186,7 +1194,8 @@ export function openOrFocusChart(ticker, assetData = {}, camera = null, scene = 
   });
   const bgMesh = new THREE.Mesh(bgGeo, slateMat);
   bgMesh.position.set(0, 0, 0.0);
-  bgMesh.raycast = () => {}; // NEVER block raycasts to planets behind it
+  bgMesh.userData.isChartSlate = true;
+  bgMesh.userData.parentWindow = chartWin;
   chartWin.add(bgMesh);
   chartWin.userData.bgMesh = bgMesh;
 
@@ -1251,8 +1260,13 @@ export const spawnOrFocusChart = openOrFocusChart;
 // ---------------------------------------------------------------------------
 // 6. Window Disposal & Cleanup
 // ---------------------------------------------------------------------------
+const TARGET_SCALE = new THREE.Vector3(1.0, 1.0, 1.0);
+const CLOSE_TARGET_SCALE = new THREE.Vector3(0.1, 0.1, 0.1);
+export const closingChartWindows = [];
+
 export function closeChartWindow(chartWin, scene = null) {
-  if (!chartWin) return;
+  if (!chartWin || chartWin.userData?.isClosing) return;
+  chartWin.userData.isClosing = true;
 
   // Clean close hitboxes
   const hitboxIdx = closeHitboxRegistry.findIndex(hb => hb.userData.parentWindow === chartWin);
@@ -1274,35 +1288,70 @@ export function closeChartWindow(chartWin, scene = null) {
 
   soundFx.playCloseSound();
 
-  // Remove from 3D scene
+  // Target scene reference
   const targetScene = scene || currentGlobalScene || chartWin.parent || (typeof window !== 'undefined' ? window.scene : null);
-  if (chartWin.parent) chartWin.parent.remove(chartWin);
-  else if (targetScene) targetScene.remove(chartWin);
-
-  chartWin.traverse((child) => {
-    if (child.geometry && !child.geometry.userData?.isShared) {
-      child.geometry.dispose();
-    }
-    if (child.material) {
-      if (Array.isArray(child.material)) {
-        child.material.forEach((m) => {
-          if (!m.userData?.isShared) {
-            if (m.map && !m.map.userData?.isShared) m.map.dispose();
-            m.dispose();
-          }
-        });
-      } else if (!child.material.userData?.isShared) {
-        if (child.material.map && !child.material.map.userData?.isShared) {
-          child.material.map.dispose();
-        }
-        child.material.dispose();
-      }
-    }
-  });
 
   const activeCam = typeof window !== 'undefined' ? window.camera : null;
   if (activeCam) {
     updateAllChartSlots(activeCam);
+  }
+
+  // Animate scale down toward (0.1, 0.1, 0.1) over 6 frames before setting chartWin.visible = false or removing it from scene
+  const closeItem = {
+    win: chartWin,
+    scene: targetScene,
+    currentFrame: 0,
+    startScale: chartWin.scale.clone()
+  };
+  closingChartWindows.push(closeItem);
+
+  const performCleanup = () => {
+    chartWin.visible = false;
+    if (chartWin.parent) chartWin.parent.remove(chartWin);
+    else if (targetScene) targetScene.remove(chartWin);
+
+    // Graceful Asset Cleanup (Prevent Memory Creep)
+    chartWin.traverse((child) => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        if (Array.isArray(child.material)) {
+          child.material.forEach((m) => {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          });
+        } else {
+          if (child.material.map) child.material.map.dispose();
+          child.material.dispose();
+        }
+      }
+    });
+
+    const cIdx = closingChartWindows.indexOf(closeItem);
+    if (cIdx !== -1) closingChartWindows.splice(cIdx, 1);
+  };
+
+  // Fallback animation loop via requestAnimationFrame if render loop is inactive
+  let rafCount = 0;
+  const stepRaf = () => {
+    if (!closingChartWindows.includes(closeItem)) return; // Already finished by updateActiveChart
+    rafCount++;
+    const alpha = Math.min(1.0, rafCount / 6);
+    chartWin.scale.lerpVectors(closeItem.startScale, CLOSE_TARGET_SCALE, alpha);
+    if (rafCount < 6) {
+      if (typeof requestAnimationFrame !== 'undefined') {
+        requestAnimationFrame(stepRaf);
+      } else {
+        performCleanup();
+      }
+    } else {
+      performCleanup();
+    }
+  };
+
+  if (typeof requestAnimationFrame !== 'undefined') {
+    requestAnimationFrame(stepRaf);
+  } else {
+    performCleanup();
   }
 
   console.log(`[Charts] Closed chart window. Remaining: ${activeChartWindows.length}`);
@@ -1991,6 +2040,50 @@ export function render3DCandlestickChart(symbol, asset, camera, scene) {
 export function updateActiveChart(camera = null, delta = 0.016) {
   // Update line resolution or billboard orientation if needed
   TWEEN.update();
+
+  // 1. Smooth Spring Opening Animation: lerp scale toward (1.0, 1.0, 1.0) with factor 0.18
+  for (let i = 0; i < activeChartWindows.length; i++) {
+    const win = activeChartWindows[i];
+    if (win && !win.userData?.isClosing) {
+      if (win.scale.distanceTo(TARGET_SCALE) > 0.001) {
+        win.scale.lerp(TARGET_SCALE, 0.18);
+      } else if (win.scale.x !== 1.0 || win.scale.y !== 1.0 || win.scale.z !== 1.0) {
+        win.scale.copy(TARGET_SCALE);
+      }
+    }
+  }
+
+  // 2. Animate scale down toward (0.1, 0.1, 0.1) over 6 frames on dismiss
+  for (let i = closingChartWindows.length - 1; i >= 0; i--) {
+    const item = closingChartWindows[i];
+    item.currentFrame++;
+    const alpha = Math.min(1.0, item.currentFrame / 6);
+    item.win.scale.lerpVectors(item.startScale, CLOSE_TARGET_SCALE, alpha);
+
+    if (item.currentFrame >= 6) {
+      item.win.visible = false;
+      if (item.win.parent) item.win.parent.remove(item.win);
+      else if (item.scene) item.scene.remove(item.win);
+
+      // Graceful Asset Cleanup (Prevent Memory Creep)
+      item.win.traverse((child) => {
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) {
+          if (Array.isArray(child.material)) {
+            child.material.forEach((m) => {
+              if (m.map) m.map.dispose();
+              m.dispose();
+            });
+          } else {
+            if (child.material.map) child.material.map.dispose();
+            child.material.dispose();
+          }
+        }
+      });
+
+      closingChartWindows.splice(i, 1);
+    }
+  }
 }
 
 // ============================================================================

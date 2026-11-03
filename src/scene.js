@@ -625,11 +625,15 @@ export function updateAnchoredTabletop(frame, referenceSpace) {
     const anchorPose = frame.getPose(tabletopAnchorState.anchor.anchorSpace, referenceSpace);
     if (anchorPose) {
       tabletopPivot.matrix.fromArray(anchorPose.transform.matrix);
-      tabletopPivot.matrix.decompose(tabletopPivot.position, tabletopPivot.quaternion, tabletopPivot.scale);
+      tabletopPivot.position.setFromMatrixPosition(tabletopPivot.matrix);
       tabletopPivot.scale.set(anchorScale, anchorScale, anchorScale);
+      tabletopPivot.rotation.x = 0;
+      tabletopPivot.rotation.z = 0;
+      tabletopPivot.up.set(0, 1, 0);
       if (typeof tabletopAnchorState.userRotationY === 'number') {
         tabletopPivot.rotation.y = tabletopAnchorState.userRotationY;
       }
+      tabletopPivot.quaternion.setFromEuler(tabletopPivot.rotation);
       tabletopPivot.updateMatrixWorld(true);
       return;
     }
@@ -642,9 +646,13 @@ export function updateAnchoredTabletop(frame, referenceSpace) {
       const anchoredPos = tabletopAnchorState.localOffset.clone().applyMatrix4(planeMat);
       tabletopPivot.position.copy(anchoredPos);
       tabletopPivot.scale.set(anchorScale, anchorScale, anchorScale);
+      tabletopPivot.rotation.x = 0;
+      tabletopPivot.rotation.z = 0;
+      tabletopPivot.up.set(0, 1, 0);
       if (typeof tabletopAnchorState.userRotationY === 'number') {
         tabletopPivot.rotation.y = tabletopAnchorState.userRotationY;
       }
+      tabletopPivot.quaternion.setFromEuler(tabletopPivot.rotation);
       tabletopPivot.updateMatrixWorld(true);
     }
   }
@@ -663,6 +671,16 @@ export function unanchorTabletop() {
   tabletopAnchorState.plane = null;
   tabletopAnchorState.anchor = null;
   tabletopAnchorState.surfaceLabel = '';
+  if (tabletopPivot) {
+    tabletopPivot.rotation.x = 0;
+    tabletopPivot.rotation.z = 0;
+    tabletopPivot.up.set(0, 1, 0);
+  }
+  if (typeof window !== 'undefined' && window.solarSystemGroup) {
+    window.solarSystemGroup.rotation.x = 0;
+    window.solarSystemGroup.rotation.z = 0;
+    window.solarSystemGroup.up.set(0, 1, 0);
+  }
   // Note: Do NOT reset window.hasAnchoredToTable here, so user manual grab/drag positioning is preserved
   // and the auto-anchor loop does not immediately pull the tabletop back onto a detected plane.
   if (surfaceAnchorGizmo) {
@@ -855,6 +873,9 @@ export function getPlaneVisualization() {
  */
 export function enforceTabletopTransform(isAR = true, camera = null) {
   if (!tabletopPivot) return;
+  tabletopPivot.rotation.x = 0;
+  tabletopPivot.rotation.z = 0;
+  tabletopPivot.up.set(0, 1, 0);
   if (isAR) {
     if (typeof window !== 'undefined') {
       window.hasAnchoredToTable = false;
@@ -882,6 +903,12 @@ export function enforceTabletopTransform(isAR = true, camera = null) {
     }
     tabletopPivot.scale.set(1.0, 1.0, 1.0);
     tabletopPivot.position.set(0, 0, 0);
+  }
+  if (typeof window !== 'undefined' && window.solarSystemGroup) {
+    window.solarSystemGroup.rotation.x = 0;
+    window.solarSystemGroup.rotation.z = 0;
+    window.solarSystemGroup.up.set(0, 1, 0);
+    window.solarSystemGroup.scale.set(1, 1, 1);
   }
 }
 

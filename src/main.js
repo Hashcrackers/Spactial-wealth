@@ -54,7 +54,8 @@ import {
   triggerMacroStressTest,
   tickStressTest,
   isStressTestActive,
-  onStressTestChange
+  onStressTestChange,
+  resetGalaxyOrientation
 } from './solar-system.js';
 import {
   show3DSplineChart,
@@ -639,9 +640,21 @@ export function handleSetMode(targetMode) {
   const currentPos = targetPivot.position;
   const currentScale = targetPivot.scale.x;
 
+  resetGalaxyOrientation();
+  if (camera && camera.up) {
+    camera.up.set(0, 1, 0);
+  }
   if (solarSystemGroup && solarSystemGroup.parent === tabletopPivot) {
     solarSystemGroup.scale.set(1.0, 1.0, 1.0);
     solarSystemGroup.position.set(0, 0, 0);
+    solarSystemGroup.rotation.x = 0;
+    solarSystemGroup.rotation.z = 0;
+    solarSystemGroup.up.set(0, 1, 0);
+  }
+  if (tabletopPivot) {
+    tabletopPivot.rotation.x = 0;
+    tabletopPivot.rotation.z = 0;
+    tabletopPivot.up.set(0, 1, 0);
   }
 
   if (isPassthroughMode) {

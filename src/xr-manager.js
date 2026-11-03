@@ -33,7 +33,8 @@ import {
   triggerMacroStressTest,
   isStressTestActive,
   tickStressTest,
-  onStressTestChange
+  onStressTestChange,
+  resetGalaxyOrientation
 } from './solar-system.js';
 import {
   setPassthroughMode,
@@ -522,10 +523,13 @@ export function updateTabletopManipulation(controllerLeft, controllerRight) {
     const scaleFactor = currentDist / initialPinchDist;
     let newScale = initialPinchScale * scaleFactor;
 
-    // Clamp between mini desk size (0.06) and large room display (0.75)
-    newScale = Math.max(0.06, Math.min(0.75, newScale));
+    // Clamp between mini desk size (0.06) and large room display (0.75), strictly positive
+    newScale = Math.max(0.06, Math.min(0.75, Math.abs(newScale)));
     tabletopPivot.scale.set(newScale, newScale, newScale);
     setTabletopScale(newScale);
+    tabletopPivot.rotation.x = 0;
+    tabletopPivot.rotation.z = 0;
+    tabletopPivot.up.set(0, 1, 0);
     tabletopPivot.updateMatrixWorld(true);
     return;
   }
@@ -540,6 +544,9 @@ export function updateTabletopManipulation(controllerLeft, controllerRight) {
       tabletopPivot.position.x = dragIntersection.x + dragPlaneOffset.x;
       tabletopPivot.position.z = dragIntersection.z + dragPlaneOffset.z;
       tabletopPivot.position.y = initialTableY;
+      tabletopPivot.rotation.x = 0;
+      tabletopPivot.rotation.z = 0;
+      tabletopPivot.up.set(0, 1, 0);
       tabletopPivot.updateMatrixWorld(true);
     }
     return;
@@ -557,6 +564,9 @@ export function updateTabletopManipulation(controllerLeft, controllerRight) {
     while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
 
     tabletopPivot.rotation.y = initialPivotRotationY + deltaYaw;
+    tabletopPivot.rotation.x = 0;
+    tabletopPivot.rotation.z = 0;
+    tabletopPivot.up.set(0, 1, 0);
     tabletopPivot.updateMatrixWorld(true);
   }
 }
@@ -578,9 +588,13 @@ export function setMRTabletopMode() {
     return activeXRManagerInstance.setMRTabletopMode();
   }
   window.hasAnchoredToTable = false;
+  resetGalaxyOrientation();
   if (tabletopPivot) {
     const s = getTabletopScale() || 0.18;
     setTabletopScale(s);
+    tabletopPivot.rotation.x = 0;
+    tabletopPivot.rotation.z = 0;
+    tabletopPivot.up.set(0, 1, 0);
   }
   if (window.skyboxMesh) window.skyboxMesh.visible = false;
   if (window.spaceParticles) window.spaceParticles.visible = false;
@@ -929,10 +943,15 @@ export class XRManager {
    * so the solar system never floats at room scale in the user's face.
    */
   setMRTabletopMode() {
+    resetGalaxyOrientation();
     const camera = (this.renderer?.xr?.isPresenting && this.renderer?.xr?.getCamera)
       ? this.renderer.xr.getCamera()
       : this.camera;
     const renderer = this.renderer;
+
+    if (camera && camera.up) {
+      camera.up.set(0, 1, 0);
+    }
 
     const headPos = new THREE.Vector3();
     if (camera && camera.getWorldPosition) {
@@ -961,6 +980,9 @@ export class XRManager {
 
     tabletopPivot.position.copy(headPos).add(forward.multiplyScalar(0.85));
     tabletopPivot.position.y = headPos.y - 0.35;
+    tabletopPivot.rotation.x = 0;
+    tabletopPivot.rotation.z = 0;
+    tabletopPivot.up.set(0, 1, 0);
 
     // 3. Clear canvas background for passthrough
     renderer.setClearAlpha(0);
@@ -973,6 +995,9 @@ export class XRManager {
     this.isPassthroughActive = true;
 
     if (this.solarSystemGroup) {
+      this.solarSystemGroup.rotation.x = 0;
+      this.solarSystemGroup.rotation.z = 0;
+      this.solarSystemGroup.up.set(0, 1, 0);
       if (this.solarSystemGroup.parent === tabletopPivot) {
         this.solarSystemGroup.scale.set(1.0, 1.0, 1.0);
         this.solarSystemGroup.position.set(0, 0, 0);
@@ -988,6 +1013,7 @@ export class XRManager {
    */
   async startARSession() {
     TWEEN.removeAll();
+    resetGalaxyOrientation();
     this.setMRTabletopMode();
     return this.startSession('immersive-ar');
   }
@@ -999,13 +1025,23 @@ export class XRManager {
     TWEEN.removeAll();
     window.hasAnchoredToTable = false;
     unanchorTabletop();
+    resetGalaxyOrientation();
     if (tabletopPivot) {
       tabletopPivot.scale.set(1.0, 1.0, 1.0);
       tabletopPivot.position.set(0, 0, 0);
+      tabletopPivot.rotation.x = 0;
+      tabletopPivot.rotation.z = 0;
+      tabletopPivot.up.set(0, 1, 0);
     }
     if (this.solarSystemGroup) {
       this.solarSystemGroup.scale.set(1.0, 1.0, 1.0);
       this.solarSystemGroup.position.set(0, 0, 0);
+      this.solarSystemGroup.rotation.x = 0;
+      this.solarSystemGroup.rotation.z = 0;
+      this.solarSystemGroup.up.set(0, 1, 0);
+    }
+    if (this.camera && this.camera.up) {
+      this.camera.up.set(0, 1, 0);
     }
     if (window.skyboxMesh) window.skyboxMesh.visible = true;
     if (window.spaceParticles) window.spaceParticles.visible = true;
@@ -1018,6 +1054,10 @@ export class XRManager {
    * @param {'immersive-vr'|'immersive-ar'} targetMode
    */
   async toggleSession(targetMode) {
+    resetGalaxyOrientation();
+    if (this.camera && this.camera.up) {
+      this.camera.up.set(0, 1, 0);
+    }
     if (this.currentSession) {
       if (this.currentSessionMode === targetMode) {
         // User clicked active session button -> gracefully exit session
@@ -1063,6 +1103,10 @@ export class XRManager {
 
     const isAR = mode === 'immersive-ar' || mode === 'ar';
     TWEEN.removeAll();
+    resetGalaxyOrientation();
+    if (this.camera && this.camera.up) {
+      this.camera.up.set(0, 1, 0);
+    }
     if (isAR) {
       this.setMRTabletopMode();
     } else {
@@ -1071,10 +1115,16 @@ export class XRManager {
       if (tabletopPivot) {
         tabletopPivot.scale.set(1.0, 1.0, 1.0);
         tabletopPivot.position.set(0, 0, 0);
+        tabletopPivot.rotation.x = 0;
+        tabletopPivot.rotation.z = 0;
+        tabletopPivot.up.set(0, 1, 0);
       }
       if (this.solarSystemGroup) {
         this.solarSystemGroup.scale.set(1.0, 1.0, 1.0);
         this.solarSystemGroup.position.set(0, 0, 0);
+        this.solarSystemGroup.rotation.x = 0;
+        this.solarSystemGroup.rotation.z = 0;
+        this.solarSystemGroup.up.set(0, 1, 0);
       }
       if (window.skyboxMesh) window.skyboxMesh.visible = true;
       if (window.spaceParticles) window.spaceParticles.visible = true;
@@ -1180,10 +1230,20 @@ export class XRManager {
       if (tabletopPivot) {
         tabletopPivot.scale.set(1.0, 1.0, 1.0);
         tabletopPivot.position.set(0, 0, 0);
+        tabletopPivot.rotation.x = 0;
+        tabletopPivot.rotation.z = 0;
+        tabletopPivot.up.set(0, 1, 0);
       }
       if (this.solarSystemGroup) {
         this.solarSystemGroup.scale.set(1.0, 1.0, 1.0);
         this.solarSystemGroup.position.set(0, 0, 0);
+        this.solarSystemGroup.rotation.x = 0;
+        this.solarSystemGroup.rotation.z = 0;
+        this.solarSystemGroup.up.set(0, 1, 0);
+      }
+      resetGalaxyOrientation();
+      if (this.camera && this.camera.up) {
+        this.camera.up.set(0, 1, 0);
       }
 
       // Update dedicated 2D button labels
@@ -1252,10 +1312,20 @@ export class XRManager {
     if (tabletopPivot) {
       tabletopPivot.scale.set(1.0, 1.0, 1.0);
       tabletopPivot.position.set(0, 0, 0);
+      tabletopPivot.rotation.x = 0;
+      tabletopPivot.rotation.z = 0;
+      tabletopPivot.up.set(0, 1, 0);
     }
     if (this.solarSystemGroup) {
       this.solarSystemGroup.scale.set(1.0, 1.0, 1.0);
       this.solarSystemGroup.position.set(0, 0, 0);
+      this.solarSystemGroup.rotation.x = 0;
+      this.solarSystemGroup.rotation.z = 0;
+      this.solarSystemGroup.up.set(0, 1, 0);
+    }
+    resetGalaxyOrientation();
+    if (this.camera && this.camera.up) {
+      this.camera.up.set(0, 1, 0);
     }
     if (window.skyboxMesh) window.skyboxMesh.visible = true;
     if (window.spaceParticles) window.spaceParticles.visible = true;
@@ -1360,7 +1430,7 @@ export class XRManager {
 
       // Controller Reticle Dot
       const reticle = this.createReticle();
-      this.userRig.add(reticle);
+      this.scene.add(reticle);
       controller.userData.reticle = reticle;
 
       // Controller Grip Mesh
@@ -1405,7 +1475,7 @@ export class XRManager {
       this.userRig.add(handLaser);
 
       const handReticle = this.createReticle(0x38bdf8);
-      this.userRig.add(handReticle);
+      this.scene.add(handReticle);
 
       hand.userData.laser = handLaser;
       hand.userData.reticle = handReticle;
@@ -1441,14 +1511,13 @@ export class XRManager {
     return line;
   }
 
-  createReticle(colorHex = 0x00f0ff) {
-    const geometry = new THREE.RingGeometry(0.015, 0.038, 32);
+  createReticle(colorHex = 0x38bdf8) {
+    const geometry = new THREE.RingGeometry(0.008, 0.012, 24);
     const material = new THREE.MeshBasicMaterial({
-      color: colorHex,
+      color: 0x38bdf8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.8,
       depthTest: false
     });
     const reticle = new THREE.Mesh(geometry, material);
@@ -3599,10 +3668,20 @@ export class XRManager {
       if (tabletopPivot) {
         tabletopPivot.scale.set(1.0, 1.0, 1.0);
         tabletopPivot.position.set(0, 0, 0);
+        tabletopPivot.rotation.x = 0;
+        tabletopPivot.rotation.z = 0;
+        tabletopPivot.up.set(0, 1, 0);
       }
       if (this.solarSystemGroup) {
         this.solarSystemGroup.scale.set(1.0, 1.0, 1.0);
         this.solarSystemGroup.position.set(0, 0, 0);
+        this.solarSystemGroup.rotation.x = 0;
+        this.solarSystemGroup.rotation.z = 0;
+        this.solarSystemGroup.up.set(0, 1, 0);
+      }
+      resetGalaxyOrientation();
+      if (this.camera && this.camera.up) {
+        this.camera.up.set(0, 1, 0);
       }
     }
 
@@ -4470,6 +4549,33 @@ export class XRManager {
     this.lastXRFrame = frame;
     const referenceSpace = this.renderer.xr.getReferenceSpace();
 
+    // Enforce absolute upright orientation on solar system & tabletop containers every frame
+    if (this.camera?.up && this.camera.up.y <= 0) {
+      this.camera.up.set(0, 1, 0);
+    }
+    const currentGroup = this.solarSystemGroup || (typeof window !== 'undefined' ? window.solarSystemGroup : null);
+    if (currentGroup) {
+      if (currentGroup.rotation.x !== 0) currentGroup.rotation.x = 0;
+      if (currentGroup.rotation.z !== 0) currentGroup.rotation.z = 0;
+      if (currentGroup.up.y !== 1) currentGroup.up.set(0, 1, 0);
+      if (currentGroup.scale.x < 0 || currentGroup.scale.y < 0 || currentGroup.scale.z < 0) {
+        currentGroup.scale.set(
+          Math.abs(currentGroup.scale.x) || 1,
+          Math.abs(currentGroup.scale.y) || 1,
+          Math.abs(currentGroup.scale.z) || 1
+        );
+      }
+    }
+    if (tabletopPivot) {
+      if (tabletopPivot.rotation.x !== 0) tabletopPivot.rotation.x = 0;
+      if (tabletopPivot.rotation.z !== 0) tabletopPivot.rotation.z = 0;
+      if (tabletopPivot.up.y !== 1) tabletopPivot.up.set(0, 1, 0);
+      if (tabletopPivot.scale.x < 0 || tabletopPivot.scale.y < 0 || tabletopPivot.scale.z < 0) {
+        const s = Math.abs(tabletopPivot.scale.x) || 0.18;
+        tabletopPivot.scale.set(s, s, s);
+      }
+    }
+
     // 0. WebXR Plane Detection, Room Mesh Reconstruction & Real-World Surface Anchoring
     if (this.isPassthroughActive && frame && referenceSpace) {
       if (frame.detectedPlanes) {
@@ -4524,10 +4630,16 @@ export class XRManager {
       }
     }
     activeChartWindows.forEach((win) => {
+      if (win.userData?.bgMesh) allInteractive.push(win.userData.bgMesh);
+      if (win.userData?.closeBtn) allInteractive.push(win.userData.closeBtn);
+      if (win.userData?.closeHitbox) allInteractive.push(win.userData.closeHitbox);
       if (win.userData?.eggHitbox) allInteractive.push(win.userData.eggHitbox);
       if (win.userData?.btnWolf) allInteractive.push(win.userData.btnWolf);
       if (win.userData?.btnSpline) allInteractive.push(win.userData.btnSpline);
       if (win.userData?.btnCandles) allInteractive.push(win.userData.btnCandles);
+      if (win.userData?.btnStress) allInteractive.push(win.userData.btnStress);
+      if (win.userData?.stressHitbox) allInteractive.push(win.userData.stressHitbox);
+      if (win.userData?.titleBar) allInteractive.push(win.userData.titleBar);
       if (win.userData?.timeframePills) {
         win.userData.timeframePills.forEach((p) => {
           if (p.mesh) allInteractive.push(p.mesh);
@@ -4708,12 +4820,26 @@ export class XRManager {
 
           if (hits.length > 0) {
             const hit = hits[0];
+            const hitNormal = new THREE.Vector3(0, 0, 1);
+            if (hit.face?.normal) {
+              hitNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).normalize();
+            } else {
+              hitNormal.copy(ray.ray.origin).sub(hit.point).normalize();
+            }
+
             if (reticle) {
-              const activeCam = (this.renderer?.xr?.isPresenting && this.renderer?.xr?.getCamera)
-                ? this.renderer.xr.getCamera()
-                : this.camera;
-              reticle.position.copy(hit.point);
-              reticle.quaternion.copy(activeCam.quaternion);
+              const targetPos = hit.point.clone().addScaledVector(hitNormal, 0.001);
+              reticle.position.copy(targetPos);
+              if (reticle.parent && reticle.parent !== this.scene) {
+                reticle.parent.worldToLocal(reticle.position);
+              }
+              reticle.lookAt(targetPos.clone().add(hitNormal));
+
+              const pulse = 1.0 + Math.sin(performance.now() * 0.008) * 0.12;
+              reticle.scale.set(pulse, pulse, pulse);
+              if (reticle.material) {
+                reticle.material.opacity = 0.8 + Math.sin(performance.now() * 0.008) * 0.15;
+              }
               reticle.visible = true;
             }
             if (laser) {
@@ -4811,17 +4937,64 @@ export class XRManager {
 
       if (intersects.length > 0) {
         const hit = intersects[0];
+        const hitNormal = new THREE.Vector3(0, 0, 1);
+        if (hit.face?.normal) {
+          hitNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).normalize();
+        } else {
+          hitNormal.copy(this.raycaster.ray.origin).sub(hit.point).normalize();
+        }
+
         if (reticle) {
-          const activeCam = (this.renderer?.xr?.isPresenting && this.renderer?.xr?.getCamera)
-            ? this.renderer.xr.getCamera()
-            : this.camera;
-          reticle.position.copy(hit.point);
-          reticle.quaternion.copy(activeCam.quaternion);
+          const targetPos = hit.point.clone().addScaledVector(hitNormal, 0.001);
+          reticle.position.copy(targetPos);
+          if (reticle.parent && reticle.parent !== this.scene) {
+            reticle.parent.worldToLocal(reticle.position);
+          }
+          reticle.lookAt(targetPos.clone().add(hitNormal));
+
+          const pulse = 1.0 + Math.sin(performance.now() * 0.008) * 0.12;
+          reticle.scale.set(pulse, pulse, pulse);
+          if (reticle.material) {
+            reticle.material.opacity = 0.8 + Math.sin(performance.now() * 0.008) * 0.15;
+          }
           reticle.visible = true;
         }
         const laser = controller.userData.laser;
         if (laser) {
           laser.scale.z = Math.max(0.01, hit.distance / 5);
+        }
+
+        // Micro-Haptics on UI Hover: detect if ray moves from empty space onto any clickable button
+        let clickableBtn = null;
+        let curr = hit.object;
+        while (curr && curr !== this.scene) {
+          if (
+            curr.userData?.isCloseButton ||
+            curr.userData?.isCloseHitbox ||
+            curr.userData?.isTimeframePill ||
+            curr.userData?.isResolutionPreset ||
+            curr.userData?.isChartModeToggle ||
+            curr.userData?.isStressButton ||
+            curr.userData?.isWolfEgg ||
+            curr.userData?.isWolfEasterEgg ||
+            curr.userData?.isVRButton ||
+            (typeof curr.userData?.onClick === 'function' && !curr.userData?.isChartSlate && !curr.userData?.isAssetNode)
+          ) {
+            clickableBtn = curr;
+            break;
+          }
+          curr = curr.parent;
+        }
+
+        if (clickableBtn) {
+          if (controller.userData.lastHoveredClickableBtn !== clickableBtn) {
+            controller.userData.lastHoveredClickableBtn = clickableBtn;
+            if (controller?.userData?.inputSource?.gamepad?.hapticActuators?.[0]) {
+              controller.userData.inputSource.gamepad.hapticActuators[0].pulse(0.35, 25);
+            }
+          }
+        } else {
+          controller.userData.lastHoveredClickableBtn = null;
         }
 
         // Check if hovering over any active 3D candlestick chart board
@@ -4877,6 +5050,7 @@ export class XRManager {
         }
       } else {
         if (reticle) reticle.visible = false;
+        controller.userData.lastHoveredClickableBtn = null;
         const laser = controller.userData.laser;
         if (laser) {
           laser.scale.z = 1.0;
